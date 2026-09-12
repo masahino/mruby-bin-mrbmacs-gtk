@@ -17,7 +17,7 @@ module Mrbmacs
       #      @edit_win.set_margin
       @sci_notifications = [] # for compatible
       # frame_gtk_init built the first pane and left it in @edit_win.
-      @active_tab = TabCocoa.new(@edit_win)
+      @active_tab = TabLayout.new(@edit_win)
       @tabs = [@active_tab]
       sync_edit_win_list
       setup_echo_win

@@ -30,7 +30,7 @@ mrbmacs_io_read_cb(GIOChannel *source, GIOCondition condition, gpointer data)
   mrb_value read_io_a, io_handler, cb;
   mrb_value app = mrb_gv_get(mrb, mrb_intern_lit(mrb, "$app"));
   int i;
-  if (condition & G_IO_IN) {
+  if (condition & (G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL)) {
     fd = g_io_channel_unix_get_fd(source);
     read_io_a = mrb_iv_get(mrb, app, mrb_intern_lit(mrb, "@readings"));
     io_handler = mrb_iv_get(mrb, app, mrb_intern_lit(mrb, "@io_handler"));
@@ -98,16 +98,28 @@ mrb_mrbmacs_add_gtk_io_callback(mrb_state *mrb, mrb_value self)
   mrb_value io;
   mrb_value fd;
   GIOChannel *channel;
+  guint source_id;
   mrb_get_args(mrb, "o", &io);
   fd = mrb_funcall(mrb, io, "fileno", 0);
   channel = g_io_channel_unix_new(mrb_fixnum(fd));
-  g_io_add_watch(channel, G_IO_IN, mrbmacs_io_read_cb, &self);
-  return self;
+  source_id = g_io_add_watch(
+    channel,
+    G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL,
+    mrbmacs_io_read_cb,
+    NULL
+  );
+  g_io_channel_unref(channel);
+  return mrb_fixnum_value(source_id);
 }
 
 mrb_value
 mrb_mrbmacs_del_gtk_io_callback(mrb_state *mrb, mrb_value self)
 {
+  mrb_int source_id;
+  mrb_get_args(mrb, "i", &source_id);
+  if (source_id > 0) {
+    g_source_remove((guint)source_id);
+  }
   return self;
 }
 

@@ -1,7 +1,7 @@
 module Mrbmacs
   class EditWindowGtk < EditWindow
     attr_accessor :sci, :frame, :buffer, :x1, :y1, :width, :height
-    # Link to the enclosing SplitCocoa once the GtkPaned layer splits panes.
+    # Link to the enclosing LayoutSplit once the GtkPaned layer splits panes.
     attr_accessor :parent
 
     def initialize(frame, buffer, x1, y1, width, height)
