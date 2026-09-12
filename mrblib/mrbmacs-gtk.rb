@@ -1,16 +1,49 @@
 module Mrbmacs
   # ApplicationGtk
   class ApplicationGtk < ApplicationGui
+    # A buffer does not get a window of its own. As in the other frontends it
+    # is shown by swapping the document of the current window.
     def add_buffer_to_frame(buffer)
-      @frame.add_new_tab(buffer)
-      @frame.view_win.sci_set_identifier(@frame.edit_win_list.index(@frame.edit_win))
-      # GTK builds a fresh Scintilla widget for every tab, so each new buffer's
-      # view needs the same theme and Scintilla cmdkey bindings that
-      # init_theme / init_keymap gave the first one. The per-pane frontends
-      # get this for free; base find_file / create_new_buffer only style the
-      # mode on top.
-      @frame.edit_win.apply_theme(@theme) unless @theme.nil?
-      apply_keymap(@frame.view_win, @keymap) unless @keymap.nil?
+    end
+
+    # GTK splits with a tree of GtkPaned, not with the terminal cell rectangle
+    # the base version divides. The new pane shows the current buffer and
+    # point stays where it was, as it does in the other frontends.
+    def split_window(horizontal)
+      active_pane = @frame.edit_win
+      unless @frame.pane_can_split?(
+        active_pane, horizontal, minimum_split_extent(active_pane, horizontal)
+      )
+        @frame.echo_puts('too small for splitting')
+        return
+      end
+
+      new_pane = @frame.build_pane(@current_buffer)
+      new_pane.init_buffer(@current_buffer)
+      apply_keymap(new_pane.sci, @keymap) unless @keymap.nil?
+      unless @theme.nil?
+        new_pane.apply_theme(@theme)
+        apply_theme_to_mode(@current_buffer.mode, new_pane, @theme)
+      end
+
+      split = @frame.active_tab.split(
+        active_pane, new_pane, horizontal ? :horizontal : :vertical
+      )
+      split.native_handle = @frame.split_native_pane(active_pane, new_pane, horizontal)
+      @frame.sync_edit_win_list
+      @frame.modeline(self, active_pane)
+      @frame.modeline(self, new_pane)
+      @frame.switch_window(active_pane)
+    end
+
+    # Ten columns across, or three lines plus the modeline, is the smallest
+    # half worth having.
+    def minimum_split_extent(pane, horizontal)
+      if horizontal
+        pane.sci.sci_text_width(Scintilla::STYLE_DEFAULT, '0' * 10)
+      else
+        pane.sci.sci_text_height(0) * 3 + 22
+      end
     end
 
     def sci_notify(notify)

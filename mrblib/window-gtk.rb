@@ -1,6 +1,8 @@
 module Mrbmacs
   class EditWindowGtk < EditWindow
     attr_accessor :sci, :frame, :buffer, :x1, :y1, :width, :height
+    # Link to the enclosing SplitCocoa once the GtkPaned layer splits panes.
+    attr_accessor :parent
 
     def initialize(frame, buffer, x1, y1, width, height)
       @frame = frame
@@ -90,6 +92,17 @@ module Mrbmacs
 
     def focus_out
       @sci.sci_set_focus(false)
+    end
+
+    # Marks this pane as the one point is in, the way the Cocoa frontend does:
+    # the modeline takes the active or the inactive colours of the theme.
+    def apply_modeline_theme(active)
+      return if @theme.nil?
+
+      colors = @theme.font_color[active ? :color_mode_line : :color_mode_line_inactive]
+      return if colors.nil?
+
+      set_mode_colors(colors[0], colors[1])
     end
   end
 end

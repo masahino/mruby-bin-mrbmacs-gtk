@@ -7,41 +7,159 @@ module Mrbmacs
 
     attr_accessor :mainwin
 
+    attr_reader :tabs
+    attr_accessor :active_tab
+
     def initialize(buffer)
       frame_gtk_init(buffer, INITIAL_COLUMNS, INITIAL_LINES)
       #      set_style_gtk
       #      @edit_win.set_sci_default
       #      @edit_win.set_margin
       @sci_notifications = [] # for compatible
+      # frame_gtk_init built the first pane and left it in @edit_win.
+      @active_tab = TabCocoa.new(@edit_win)
+      @tabs = [@active_tab]
+      sync_edit_win_list
       setup_echo_win
+    end
+
+    # FrameBase repaints every window but knows nothing about which pane is
+    # active, so the modeline colours are applied here.
+    def apply_theme(theme)
+      super
+      edit_win_list.each { |pane| pane.apply_modeline_theme(pane.equal?(active_pane)) }
     end
 
     def new_editwin(buffer, left, top, width, height)
       EditWindowGtk.new(self, buffer, left, top, width, height)
     end
 
+    # --- one tab, one layout of panes ------------------------------------
+    # A notebook page is a pane: the Scintilla view with its own modeline
+    # underneath. The layout tree lives in @active_tab, and the FrameBase
+    # accessors below are derived from it rather than stored, so a pane can
+    # never be left behind in a stale @edit_win. The native side is a tree of
+    # GtkPaned under the notebook page, built by the primitives in
+    # mrbmacs-tab.c.
+
+    def active_pane
+      @active_tab.active_pane
+    end
+
+    def edit_win
+      active_pane
+    end
+
+    def view_win
+      active_pane.sci
+    end
+
+    def edit_win_list
+      @active_tab.panes
+    end
+
+    # Overrides the C definition, which selected a page by its label. base
+    # calls this when the current window changed buffer, so the label of the
+    # page showing that window is what has to follow.
+    def sync_tab(buffer_name)
+      set_buffer_name(buffer_name)
+    end
+
+    # The base version is not usable here: it goes through focus_in /
+    # focus_out, which reach Scintilla#refresh, a curses and termbox only
+    # method.
+    def switch_window(new_pane)
+      return unless edit_win_list.include?(new_pane)
+
+      old_pane = active_pane
+      @active_tab.active_pane = new_pane
+      old_pane.apply_modeline_theme(false) unless old_pane.equal?(new_pane)
+      new_pane.apply_modeline_theme(true)
+      new_pane.sci.sci_grab_focus
+    end
+
+    def delete_window(target_pane)
+      if edit_win_list.size == 1
+        echo_puts('Atempt to delete sole ordinary window')
+        return
+      end
+
+      retain_document(target_pane)
+      survivor = @active_tab.delete(target_pane)
+      remove_native_pane(target_pane)
+      sync_edit_win_list
+      switch_window(survivor)
+    end
+
+    def delete_other_window
+      removed = edit_win_list.reject { |pane| pane.equal?(active_pane) }
+      removed.each { |pane| retain_document(pane) }
+      @active_tab.keep_only(active_pane)
+      keep_only_native_pane(active_pane)
+      removed.each { |pane| pane.parent = nil }
+      sync_edit_win_list
+      switch_window(active_pane)
+    end
+
+    def enlarge_window(pane, lines)
+      move_pane_divider(pane, pane.sci.sci_text_height(0) * lines, false)
+    end
+
+    def enlarge_window_horizontally(pane, columns)
+      move_pane_divider(
+        pane, pane.sci.sci_text_width(Scintilla::STYLE_DEFAULT, '0') * columns, true
+      )
+    end
+
+    # A pane needs room for both halves before it can split.
+    def pane_can_split?(pane, horizontal, minimum_extent)
+      extent = pane_extent(pane, horizontal)
+      # A pane GTK has not allocated yet reports 1. A -l script runs before the
+      # main loop, so nothing is known about the size at that point; refusing
+      # there would make splitting untestable.
+      return true if extent <= 1
+
+      extent >= minimum_extent * 2
+    end
+
+    # Closing a pane destroys its Scintilla view, which holds the reference the
+    # buffer's document lives on. Claim one first.
+    def retain_document(pane)
+      buffer = pane.buffer
+      return if buffer.nil? || buffer.docpointer.nil?
+
+      pane.sci.sci_add_refdocument(buffer.docpointer)
+    end
+    private :retain_document
+
+    # FrameBase reaches @edit_win_list directly in apply_theme and
+    # refresh_all, so the ivar has to follow the layout tree.
+    def sync_edit_win_list
+      @edit_win_list = @active_tab.panes
+    end
+
     def set_style_gtk
-      @view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDEROPEN, Scintilla::SC_MARK_BOXMINUS)
-      @view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDEROPEN, 0xffffff)
-      @view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDEROPEN, 0x000000)
-      @view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDER, Scintilla::SC_MARK_BOXPLUS)
-      @view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDER, 0xffffff)
-      @view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDER, 0x000000)
-      @view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDERSUB, Scintilla::SC_MARK_VLINE)
-      @view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDERSUB, 0xffffff)
-      @view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDERSUB, 0x000000)
-      @view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDERTAIL, Scintilla::SC_MARK_LCORNER)
-      @view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDERTAIL, 0xffffff)
-      @view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDERTAIL, 0x000000)
-      @view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDEREND, Scintilla::SC_MARK_BOXPLUSCONNECTED)
-      @view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDEREND, 0xffffff)
-      @view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDEREND, 0x000000)
-      @view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDEROPENMID, Scintilla::SC_MARK_BOXMINUSCONNECTED)
-      @view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDEROPENMID, 0xffffff)
-      @view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDEROPENMID, 0x000000)
-      @view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDERMIDTAIL, Scintilla::SC_MARK_TCORNER)
-      @view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDERMIDTAIL, 0xffffff)
-      @view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDERMIDTAIL, 0x000000)
+      view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDEROPEN, Scintilla::SC_MARK_BOXMINUS)
+      view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDEROPEN, 0xffffff)
+      view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDEROPEN, 0x000000)
+      view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDER, Scintilla::SC_MARK_BOXPLUS)
+      view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDER, 0xffffff)
+      view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDER, 0x000000)
+      view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDERSUB, Scintilla::SC_MARK_VLINE)
+      view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDERSUB, 0xffffff)
+      view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDERSUB, 0x000000)
+      view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDERTAIL, Scintilla::SC_MARK_LCORNER)
+      view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDERTAIL, 0xffffff)
+      view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDERTAIL, 0x000000)
+      view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDEREND, Scintilla::SC_MARK_BOXPLUSCONNECTED)
+      view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDEREND, 0xffffff)
+      view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDEREND, 0x000000)
+      view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDEROPENMID, Scintilla::SC_MARK_BOXMINUSCONNECTED)
+      view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDEROPENMID, 0xffffff)
+      view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDEROPENMID, 0x000000)
+      view_win.sci_marker_define(Scintilla::SC_MARKNUM_FOLDERMIDTAIL, Scintilla::SC_MARK_TCORNER)
+      view_win.sci_marker_set_fore(Scintilla::SC_MARKNUM_FOLDERMIDTAIL, 0xffffff)
+      view_win.sci_marker_set_back(Scintilla::SC_MARKNUM_FOLDERMIDTAIL, 0x000000)
     end
 
     def echo_puts(text)
@@ -80,7 +198,7 @@ module Mrbmacs
       echo_set_prompt('')
       @echo_win.sci_add_text(1, ' ')
       @echo_win.sci_clear_all
-      @view_win.sci_grab_focus
+      view_win.sci_grab_focus
     end
 
     def start_query_replace(prompt)
@@ -96,7 +214,7 @@ module Mrbmacs
       echo_set_prompt('')
       @echo_win.sci_add_text(1, ' ')
       @echo_win.sci_clear_all
-      @view_win.sci_grab_focus
+      view_win.sci_grab_focus
     end
 
     def echo_gets(prompt, text = '', &block)
@@ -126,7 +244,7 @@ module Mrbmacs
       echo_set_prompt('') unless @echo_win.nil?
       @echo_win.sci_add_text(1, ' ') unless @echo_win.nil?
       @echo_win.sci_clear_all unless @echo_win.nil?
-      @view_win.sci_grab_focus
+      view_win.sci_grab_focus
     end
 
     def complete_echo_input(block)
@@ -164,19 +282,22 @@ module Mrbmacs
     ensure
       @echo_win.sci_clear_all unless @echo_win.nil?
       echo_set_prompt('') unless @echo_win.nil?
-      @view_win.sci_grab_focus
+      view_win.sci_grab_focus
     end
 
     def send_key(key, win = nil)
     end
 
-    def modeline(app)
-      mode_text = get_mode_str(app)
-      set_mode_text(mode_text)
-      #      @mode_win.set_text(mode_text)
+    # Every pane carries its own modeline, as in the terminal and Cocoa
+    # frontends. The label belongs to the notebook page, so the window decides
+    # where the text goes.
+    def modeline(app, win = edit_win)
+      win.set_mode_text(get_mode_str(app))
+      win.apply_modeline_theme(win.equal?(active_pane))
     end
 
     def modeline_refresh(app)
+      modeline(app)
     end
 
     def read_buffername(prompt)
@@ -192,7 +313,7 @@ module Mrbmacs
     end
 
     def set_font(font, size)
-      @edit_win_list.each do |w|
+      edit_win_list.each do |w|
         w.set_font(font, size)
         w.set_style_gtk
         w.apply_theme(@theme)

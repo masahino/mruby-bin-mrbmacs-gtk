@@ -10,3 +10,10 @@
 /.rubocop.yml
 /Brewfile
 /compile_commands.json
+
+# bintest: run_edit_test writes a scratch copy next to the fixtures
+/bintest/.capture
+/bintest/*.input
+!/bintest/test.input
+!/bintest/test2.input
+!/bintest/test-utf8-dos.input

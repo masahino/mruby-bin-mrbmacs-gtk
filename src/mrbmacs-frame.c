@@ -64,23 +64,9 @@ scintilla_echo_window_new(mrb_state *mrb, mrb_value self)
 }
 
 static mrb_value
-mrb_mrbmacs_frame_set_mode_text(mrb_state *mrb, mrb_value self)
-{
-  GtkWidget *mode_win;
-  struct mrb_mrbmacs_frame_data *fdata = (struct mrb_mrbmacs_frame_data *)DATA_PTR(self);
-  char *mode_str;
-
-  mrb_get_args(mrb, "z", &mode_str);
-  mode_win = fdata->mode_win;
-  gtk_label_set_text(GTK_LABEL(mode_win), mode_str);
-  return self;
-}
-
-
-static mrb_value
 mrb_mrbmacs_frame_init(mrb_state *mrb, mrb_value self)
 {
-  GtkWidget *mainwin, *vbox, *mode;
+  GtkWidget *mainwin, *vbox;
   GtkWidget *notebook;
   GtkWidget *menubar;
   GtkAccelGroup *accel_group;
@@ -145,15 +131,9 @@ mrb_mrbmacs_frame_init(mrb_state *mrb, mrb_value self)
   mrb_iv_set(mrb, self, mrb_intern_cstr(mrb, "@edit_win"), edit_win);
   mrb_iv_set(mrb, self, mrb_intern_cstr(mrb, "@view_win"), view);
 
-  mode = gtk_label_new("");
-  gtk_label_set_justify(GTK_LABEL(mode), GTK_JUSTIFY_LEFT);
-  gtk_widget_set_halign(mode, GTK_ALIGN_START);
-  gtk_widget_set_margin_start(GTK_WIDGET(mode), 8);
-  gtk_widget_set_margin_top(GTK_WIDGET(mode), 2);
-  gtk_widget_set_margin_bottom(GTK_WIDGET(mode), 2);
-  gtk_box_pack_start(GTK_BOX(vbox), mode, FALSE, FALSE, 0);
-  mrb_iv_set(mrb, self, mrb_intern_cstr(mrb, "@mode_win"), mrb_cptr_value(mrb, mode));
-  fdata->mode_win = mode;
+  /* The modeline now belongs to the pane, not to the frame: each notebook
+     page packs its own label under its view (see mrbmacs-tab.c). */
+  fdata->mode_win = NULL;
 
 //  gtk_box_pack_start(GTK_BOX(vbox), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, TRUE, 0);
 
@@ -213,8 +193,6 @@ mrb_mrbmacs_gtk_frame_init(mrb_state *mrb)
 
   mrb_define_method(mrb, frame, "frame_gtk_init",
     mrb_mrbmacs_frame_init, MRB_ARGS_REQ(3));
-  mrb_define_method(mrb, frame, "set_mode_text",
-    mrb_mrbmacs_frame_set_mode_text, MRB_ARGS_REQ(1));
 
   mrb_mrbmacs_gtk_frame_select_init(mrb);
   mrb_mrbmacs_gtk_frame_tab_init(mrb);
