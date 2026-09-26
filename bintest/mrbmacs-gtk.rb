@@ -1,8 +1,10 @@
+FRONTEND_GEM_NAME = 'mruby-bin-mrbmacs-gtk'
+
 $script_dir = File.dirname(__FILE__) + "/scripts/"
 
 assert('report the generated frontend version') do
   version_file = File.join(
-    ENV.fetch('BUILD_DIR'), 'mrbgems', GEMNAME, 'version.txt'
+    ENV.fetch('BUILD_DIR'), 'mrbgems', FRONTEND_GEM_NAME, 'version.txt'
   )
   expected_version = File.read(version_file).strip
   output = `#{cmd('mrbmacs-gtk')} --version`
